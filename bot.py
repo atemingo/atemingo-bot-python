@@ -1098,13 +1098,17 @@ async def check_feeds():
     for link in links:
         guild = bot.get_guild(link.get("guild_id"))
         if guild is None:
+            print(f"[feed] guild {link.get('guild_id')} not found, skipping")
             continue
         xml = await fetch_feed(link.get("rss_url", ""))
         if not xml:
+            print(f"[feed] fetch failed: {link.get('rss_url')}")
             continue
         items = parse_feed(xml)
         if not items:
+            print(f"[feed] no items parsed: {link.get('rss_url')}")
             continue
+        print(f"[feed] {link.get('platform')} items={len(items)} last={link.get('last_guid')}")
         last = link.get("last_guid")
         guids = [i["guid"] for i in items]
         if last is None:
@@ -1112,6 +1116,10 @@ async def check_feeds():
             changed = True
             continue
         if last not in guids:
+            # previous item dropped from the feed; still announce the newest
+            # item if it is new, so a video is not silently missed
+            if items and items[0]["guid"] != last:
+                await announce_feed_item(guild, link, items[0])
             link["last_guid"] = items[0]["guid"]
             changed = True
             continue
