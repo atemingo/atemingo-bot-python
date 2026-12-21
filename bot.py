@@ -309,6 +309,16 @@ INVITE_RE = re.compile(
     r"(discord\.(gg|com/invite)/\S+|discordapp\.com/invite/\S+)", re.IGNORECASE
 )
 
+# Any http(s) link, www. link or bare domain like example.com/path
+LINK_RE = re.compile(
+    r"(https?://\S+|www\.\S+"
+    r"|\b[a-z0-9-]+\.(?:com|net|org|io|gg|me|ly|be|tv|co|info|xyz|ru|link|site|top|app|dev|shop|store)(?:/\S*)?\b)",
+    re.IGNORECASE,
+)
+
+# Domains that members may post (empty = no links allowed). Example: ("tiktok.com", "youtube.com")
+ALLOWED_LINK_DOMAINS = ()
+
 
 class Protection:
     def __init__(self):
@@ -430,6 +440,19 @@ async def protect_message(message):
             "🛡️ Invite link removed",
             f"{author.mention} posted an invite link in {message.channel.mention}. "
             "Message deleted, 1 hour timeout.",
+        )
+        return
+
+    content = message.content.lower()
+    if LINK_RE.search(message.content) and not any(
+        domain in content for domain in ALLOWED_LINK_DOMAINS
+    ):
+        await delete_and_timeout(message, 10, "Link")
+        await log_event(
+            guild,
+            "🛡️ Link removed",
+            f"{author.mention} posted a link in {message.channel.mention}. "
+            "Message deleted, 10 minute timeout.",
         )
         return
 
