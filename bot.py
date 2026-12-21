@@ -244,18 +244,29 @@ def build_overwrites(guild, access, roles):
     mod = roles["Moderator"]
     ow = discord.PermissionOverwrite
 
+    locked_viewer = ow(
+        view_channel=True,
+        read_message_history=True,
+        send_messages=False,
+        add_reactions=False,
+    )
+
     if access == "public":
-        return {
+        ow_map = {
             everyone: ow(
                 view_channel=True,
                 read_message_history=True,
                 send_messages=False,
                 add_reactions=False,
             ),
-            mod: ow(send_messages=True),
+            mod: ow(view_channel=True, send_messages=True),
         }
+        # Verified roles can read but never write
+        for name in ("Member", "Super Fan", "Creator"):
+            ow_map[roles[name]] = locked_viewer
+        return ow_map
     if access == "members_ro":
-        return {
+        ow_map = {
             everyone: ow(view_channel=False),
             member: ow(
                 view_channel=True,
@@ -263,8 +274,21 @@ def build_overwrites(guild, access, roles):
                 send_messages=False,
                 add_reactions=True,
             ),
-            mod: ow(view_channel=True, send_messages=True),
+            roles["Super Fan"]: ow(
+                view_channel=True,
+                read_message_history=True,
+                send_messages=False,
+                add_reactions=True,
+            ),
+            roles["Creator"]: ow(
+                view_channel=True,
+                read_message_history=True,
+                send_messages=False,
+                add_reactions=True,
+            ),
+            mod: ow(view_channel=True, send_messages=True, add_reactions=True),
         }
+        return ow_map
     if access == "members":
         return {
             everyone: ow(view_channel=False),
@@ -654,6 +678,48 @@ async def setup_server(interaction: discord.Interaction):
         "server was built again from scratch. This channel is now #finish. "
         "You received the Founder role. Keep this bot online so the "
         "buttons keep working.",
+        ephemeral=True,
+    )
+
+
+@bot.tree.command(
+    name="lockall",
+    description="Re-apply the lock permissions to every template channel.",
+)
+@app_commands.guild_only()
+@app_commands.default_permissions(manage_channels=True)
+async def lockall(interaction: discord.Interaction):
+    perms = interaction.user.guild_permissions
+    if not (perms.administrator or perms.manage_channels):
+        await interaction.response.send_message(
+            "You need the Manage Channels permission.", ephemeral=True
+        )
+        return
+    roles = get_roles(interaction.guild)
+    if roles is None:
+        await interaction.response.send_message(
+            "Roles are missing. Run /setup_server first.", ephemeral=True
+        )
+        return
+
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    guild = interaction.guild
+    fixed = 0
+    for category in guild.categories:
+        for channel in category.channels:
+            access = CHANNEL_ACCESS.get(channel.name)
+            if access is None:
+                continue
+            try:
+                await channel.edit(
+                    overwrites=build_overwrites(guild, access, roles),
+                    reason=f"Lock permissions updated by {interaction.user}",
+                )
+                fixed += 1
+            except discord.HTTPException:
+                pass
+    await interaction.followup.send(
+        f"🔒 Re-applied the permissions to {fixed} template channels.",
         ephemeral=True,
     )
 
