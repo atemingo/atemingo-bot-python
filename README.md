@@ -10,8 +10,9 @@ TikTok topluluğu için sunucu kurulum botu (roller, kanallar, kilitler, self-ro
 - **Anti-raid** — 30 saniye içinde 8 kişi katılırsa raid modu otomatik açılır (10 dakika). Bu sürede yeni gelenler (staff hariç) atılır ve `#logs` kanalına yazılır.
 - **Anti-spam** — Staff olmayan üyelerin mesajları kontrol edilir:
   - 5+ mention → mesaj silinir, 10 dk timeout
-  - Discord davet linki → mesaj silinir, 1 saat timeout
-  - Herhangi bir link (http/https, `www.`, `site.com`) → mesaj silinir, 10 dk timeout. İzin verilecek siteler `bot.py` içindeki `ALLOWED_LINK_DOMAINS` listesine eklenir (örnek: `("tiktok.com", "youtube.com")`).
+  - Discord davet linki (`discord.gg/x`, `discord.com/invite/x`, `dsc.gg/x`, `discord.me/x`, `discord.io/x`, `invite.gg/x`, `dis.gd/x`, kısa hali `.gg/x`) → mesaj silinir, 1 saat timeout
+  - Diğer tüm linkler (http/https, `www.`, `site.com`, TikTok, YouTube, Instagram, X/Twitter, Twitch, Telegram, Snapchat, Facebook, Reddit, kısaltıcılar gibi `bit.ly`, `youtu.be`, `t.me`, `rb.gy`) → mesaj silinir, 10 dk timeout. İzin verilecek siteler `bot.py` içindeki `ALLOWED_LINK_DOMAINS` listesine eklenir (örnek: `("tiktok.com", "youtube.com")`).
+  - Tek başına `/krypton` yakalanamaz; bu Discord'un slash komutudur, normal yazıdan ayırt edilemez.
   - 5 saniyede 6 mesaj veya aynı mesajı 4 kez tekrar → mesaj silinir, 5 dk timeout
   - Tüm olaylar `#logs` kanalına yazılır.
 - Link koruması staff için kapalıdır; staff üyeler link paylaşabilir.

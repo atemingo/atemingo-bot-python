@@ -305,14 +305,23 @@ PROTECT = {
     "max_mentions": 5,      # mentions in one message = mass mention
 }
 
+# Discord invites: discord.gg/x, discord.com/invite/x, dsc.gg/x, discord.me/x,
+# discord.io/x, invite.gg/x and the short form .gg/x
 INVITE_RE = re.compile(
-    r"(discord\.(gg|com/invite)/\S+|discordapp\.com/invite/\S+)", re.IGNORECASE
+    r"((?:discord\.(?:gg|me|io|li|com/invite)|discordapp\.com/invite|dsc\.gg|invite\.gg|dis\.gd)/\S*"
+    r"|(?<![\w/])\.gg/\S+)",
+    re.IGNORECASE,
 )
 
-# Any http(s) link, www. link or bare domain like example.com/path
+# Any http(s) link, www. link or bare domain like example.com/path.
+# Covers big social platforms and common shorteners through their TLDs:
+# .com .net .org .io .gg .me .ly .be .tv .co .gy .gd .at .ee .do .cc .to .fm ...
 LINK_RE = re.compile(
     r"(https?://\S+|www\.\S+"
-    r"|\b[a-z0-9-]+\.(?:com|net|org|io|gg|me|ly|be|tv|co|info|xyz|ru|link|site|top|app|dev|shop|store)(?:/\S*)?\b)",
+    r"|\b[a-z0-9-]+\.(?:com|net|org|io|gg|me|ly|be|tv|co|info|xyz|ru|link|site|top|app|dev"
+    r"|shop|store|club|online|live|fun|pro|space|website|us|uk|de|fr|tr|cc|to|fm|su|tk|ml|ga|cf"
+    r"|gy|gd|at|ee|do|li|gl|page|bio|social|community|stream|video|watch|chat|zone|world|life|today"
+    r")(?:/\S*)?\b)",
     re.IGNORECASE,
 )
 
