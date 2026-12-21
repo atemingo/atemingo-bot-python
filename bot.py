@@ -1,6 +1,7 @@
 import os
 import re
 import time
+import traceback
 from collections import defaultdict, deque
 from datetime import timedelta
 
@@ -603,6 +604,13 @@ async def setup_server(interaction: discord.Interaction):
         await interaction.followup.send(
             "I'm missing permissions. Re-invite me with the Administrator "
             "permission and make sure my role is high enough.",
+            ephemeral=True,
+        )
+        return
+    except Exception as exc:
+        traceback.print_exc()
+        await interaction.followup.send(
+            f"Setup stopped with an error: {type(exc).__name__}: {exc}",
             ephemeral=True,
         )
         return
