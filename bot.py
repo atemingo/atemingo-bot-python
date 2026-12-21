@@ -1,12 +1,16 @@
+import json
 import os
 import re
 import time
 import traceback
+from pathlib import Path
 from collections import defaultdict, deque
 from datetime import timedelta
+import xml.etree.ElementTree as ET
 
 import discord
 from discord import app_commands
+from discord.ext import tasks
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -592,6 +596,8 @@ class SetupBot(discord.Client):
     async def on_ready(self):
         for guild in self.guilds:
             await self.sync_guild(guild)
+        if not check_feeds.is_running():
+            check_feeds.start()
         print(f"Logged in as {self.user}. Use /setup_server in your server.")
         print("Protection is active: anti-raid on joins, anti-spam on messages.")
 
@@ -928,6 +934,326 @@ async def raidmode(interaction: discord.Interaction, state: app_commands.Choice[
         active = protection.raid_active(guild)
         text = f"Raid mode is {'ON 🛡️' if active else 'OFF'}."
     await interaction.response.send_message(text, ephemeral=True)
+
+
+LINKS_FILE = Path("links.json")
+
+
+def load_links():
+    if not LINKS_FILE.exists():
+        return []
+    try:
+        return json.loads(LINKS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+
+
+def save_links(links):
+    try:
+        LINKS_FILE.write_text(
+            json.dumps(links, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    except Exception:
+        pass
+
+
+def parse_feed(xml_text):
+    """Parse an Atom or RSS 2.0 feed into a list of item dicts."""
+    items = []
+    if not xml_text:
+        return items
+    try:
+        root = ET.fromstring(xml_text)
+    except Exception:
+        return items
+    ATOM = "{http://www.w3.org/2005/Atom}"
+    MEDIA = "{http://search.yahoo.com/mrss/}"
+    if root.tag == f"{ATOM}feed" or root.tag.endswith("}feed") or root.tag == "feed":
+        for entry in root.findall(f"{ATOM}entry"):
+            guid = (entry.findtext(f"{ATOM}id") or "").strip()
+            title = (entry.findtext(f"{ATOM}title") or "").strip()
+            link_el = entry.find(f"{ATOM}link")
+            link = link_el.get("href", "") if link_el is not None else ""
+            published = (
+                entry.findtext(f"{ATOM}published")
+                or entry.findtext(f"{ATOM}updated")
+                or ""
+            ).strip()
+            thumb = ""
+            for t in entry.iter(f"{MEDIA}thumbnail"):
+                thumb = t.get("url", "")
+                break
+            if not thumb:
+                for t in entry.iter(f"{MEDIA}content"):
+                    thumb = t.get("url", "")
+                    break
+            items.append(
+                {"guid": guid or link, "title": title, "link": link,
+                 "published": published, "thumbnail": thumb}
+            )
+        return items
+    for item in root.iter("item"):
+        guid = (item.findtext("guid") or item.findtext("link") or "").strip()
+        title = (item.findtext("title") or "").strip()
+        link = (item.findtext("link") or "").strip()
+        published = (item.findtext("pubDate") or "").strip()
+        thumb = ""
+        enc = item.find("enclosure")
+        if enc is not None:
+            thumb = enc.get("url", "")
+        if not thumb:
+            for t in item.iter(f"{MEDIA}thumbnail"):
+                thumb = t.get("url", "")
+                break
+        if not thumb:
+            for t in item.iter(f"{MEDIA}content"):
+                thumb = t.get("url", "")
+                break
+        items.append(
+            {"guid": guid or link, "title": title, "link": link,
+             "published": published, "thumbnail": thumb}
+        )
+    return items
+
+
+async def fetch_feed(url):
+    import aiohttp
+
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(
+                url,
+                timeout=aiohttp.ClientTimeout(total=20),
+                headers={"User-Agent": "Mozilla/5.0"},
+            ) as resp:
+                if resp.status != 200:
+                    return None
+                return await resp.text()
+    except Exception:
+        return None
+
+
+async def announce_feed_item(guild, link, item):
+    target_name = link.get("target", "new-videos")
+    channel = discord.utils.get(guild.text_channels, name=target_name)
+    if channel is None:
+        return
+    platform = link.get("platform", "Video")
+    role = discord.utils.get(guild.roles, name="Video Alerts")
+    ping = (role.mention + " ") if role else ""
+    embed = discord.Embed(
+        title=f"🎬 New {platform} video!", color=discord.Color.red(), url=item["link"]
+    )
+    if item.get("title"):
+        embed.description = item["title"]
+    if item.get("thumbnail"):
+        embed.set_image(url=item["thumbnail"])
+    if item.get("published"):
+        embed.set_footer(text=item["published"])
+    try:
+        await channel.send(content=ping, embed=embed)
+    except discord.HTTPException:
+        pass
+
+
+async def resolve_youtube_rss(text):
+    text = text.strip()
+    if "feeds/videos.xml" in text:
+        return text
+    if text.startswith("UC") and " " not in text:
+        return f"https://www.youtube.com/feeds/videos.xml?channel_id={text}"
+    url = text
+    if "youtube.com" not in url and not url.startswith("http"):
+        url = f"https://www.youtube.com/@{url.lstrip('@')}"
+    import aiohttp
+
+    try:
+        async with aiohttp.ClientSession() as s:
+            async with s.get(
+                url,
+                timeout=aiohttp.ClientTimeout(total=20),
+                headers={"User-Agent": "Mozilla/5.0"},
+            ) as r:
+                html = await r.text()
+    except Exception:
+        return None
+    import re
+
+    m = re.search(
+        r'<link rel="alternate" type="application/rss\+xml" title="RSS" href="([^"]+)"',
+        html,
+    )
+    if m:
+        return m.group(1)
+    m = re.search(r'channel_id=(UC[^"&]+)', html)
+    if m:
+        return f"https://www.youtube.com/feeds/videos.xml?channel_id={m.group(1)}"
+    return None
+
+
+@tasks.loop(minutes=5)
+async def check_feeds():
+    links = load_links()
+    changed = False
+    for link in links:
+        guild = bot.get_guild(link.get("guild_id"))
+        if guild is None:
+            continue
+        xml = await fetch_feed(link.get("rss_url", ""))
+        if not xml:
+            continue
+        items = parse_feed(xml)
+        if not items:
+            continue
+        last = link.get("last_guid")
+        guids = [i["guid"] for i in items]
+        if last is None:
+            link["last_guid"] = items[0]["guid"]
+            changed = True
+            continue
+        if last not in guids:
+            link["last_guid"] = items[0]["guid"]
+            changed = True
+            continue
+        new_items = []
+        for it in items:
+            if it["guid"] == last:
+                break
+            new_items.append(it)
+        if not new_items:
+            continue
+        new_items.reverse()
+        for it in new_items:
+            await announce_feed_item(guild, link, it)
+        link["last_guid"] = items[0]["guid"]
+        changed = True
+    if changed:
+        save_links(links)
+
+
+
+@bot.tree.command(
+    name="link_youtube",
+    description="Link a YouTube channel; new uploads are posted to #new-videos automatically.",
+)
+@app_commands.guild_only()
+@app_commands.default_permissions(manage_guild=True)
+@app_commands.describe(channel="YouTube handle (@name), channel URL or channel id (UC...)")
+async def link_youtube(interaction: discord.Interaction, channel: str):
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    rss = await resolve_youtube_rss(channel)
+    if not rss:
+        await interaction.followup.send(
+            "Could not find the RSS feed for that channel. "
+            "Try a channel id (UC...) or full channel URL.",
+            ephemeral=True,
+        )
+        return
+    links = load_links()
+    new_id = max((l.get("id", 0) for l in links), default=0) + 1
+    link = {
+        "id": new_id,
+        "guild_id": interaction.guild.id,
+        "platform": "YouTube",
+        "label": channel,
+        "rss_url": rss,
+        "target": "new-videos",
+        "last_guid": None,
+    }
+    xml = await fetch_feed(rss)
+    items = parse_feed(xml) if xml else []
+    if items:
+        await announce_feed_item(interaction.guild, link, items[0])
+        link["last_guid"] = items[0]["guid"]
+    links.append(link)
+    save_links(links)
+    await interaction.followup.send(
+        f"✅ Linked YouTube ({channel}). Latest video posted to #new-videos. "
+        "New uploads will be posted automatically.",
+        ephemeral=True,
+    )
+
+
+@bot.tree.command(
+    name="link_feed",
+    description="Link any RSS feed (e.g. TikTok via rss.app) to post new items automatically.",
+)
+@app_commands.guild_only()
+@app_commands.default_permissions(manage_guild=True)
+@app_commands.describe(platform="Label, e.g. TikTok", rss_url="RSS feed URL")
+async def link_feed(interaction: discord.Interaction, platform: str, rss_url: str):
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    xml = await fetch_feed(rss_url)
+    if not xml:
+        await interaction.followup.send(
+            "Could not fetch that RSS URL. Check it and try again.", ephemeral=True
+        )
+        return
+    items = parse_feed(xml)
+    links = load_links()
+    new_id = max((l.get("id", 0) for l in links), default=0) + 1
+    link = {
+        "id": new_id,
+        "guild_id": interaction.guild.id,
+        "platform": platform,
+        "label": platform,
+        "rss_url": rss_url,
+        "target": "new-videos",
+        "last_guid": None,
+    }
+    if items:
+        await announce_feed_item(interaction.guild, link, items[0])
+        link["last_guid"] = items[0]["guid"]
+    links.append(link)
+    save_links(links)
+    await interaction.followup.send(
+        f"✅ Linked {platform} feed. Latest item posted to #new-videos. "
+        "New items will be posted automatically.",
+        ephemeral=True,
+    )
+
+
+@bot.tree.command(
+    name="links",
+    description="List linked accounts/feeds for this server.",
+)
+@app_commands.guild_only()
+async def links(interaction: discord.Interaction):
+    server_links = [l for l in load_links() if l.get("guild_id") == interaction.guild.id]
+    if not server_links:
+        await interaction.response.send_message(
+            "No linked accounts. Use /link_youtube or /link_feed.", ephemeral=True
+        )
+        return
+    lines = [
+        f"`{l.get('id')}` — {l.get('platform')} ({l.get('label')}) → #{l.get('target')}"
+        for l in server_links
+    ]
+    await interaction.response.send_message("\n".join(lines), ephemeral=True)
+
+
+@bot.tree.command(
+    name="unlink_feed",
+    description="Remove a linked account/feed by its id.",
+)
+@app_commands.guild_only()
+@app_commands.default_permissions(manage_guild=True)
+@app_commands.describe(feed_id="Id from /links")
+async def unlink_feed(interaction: discord.Interaction, feed_id: int):
+    links = load_links()
+    before = len(links)
+    links = [
+        l
+        for l in links
+        if not (l.get("id") == feed_id and l.get("guild_id") == interaction.guild.id)
+    ]
+    if len(links) == before:
+        await interaction.response.send_message(
+            "Feed id not found. Use /links to see ids.", ephemeral=True
+        )
+        return
+    save_links(links)
+    await interaction.response.send_message("Removed. ✅", ephemeral=True)
 
 
 if __name__ == "__main__":
