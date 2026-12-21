@@ -805,13 +805,7 @@ async def lockall(interaction: discord.Interaction):
     )
 
 
-@bot.tree.command(
-    name="lock",
-    description="Lock this channel so members can't send messages.",
-)
-@app_commands.guild_only()
-@app_commands.default_permissions(manage_messages=True)
-async def lock(interaction: discord.Interaction):
+async def _do_lock(interaction: discord.Interaction):
     if not interaction.user.guild_permissions.manage_messages:
         await interaction.response.send_message(
             "You need the Manage Messages permission.", ephemeral=True
@@ -831,9 +825,16 @@ async def lock(interaction: discord.Interaction):
         return
 
     try:
+        # Hide the channel from members while keeping it postable by staff/bot
+        await channel.set_permissions(
+            interaction.guild.default_role,
+            view_channel=False,
+            reason=f"Locked by {interaction.user}",
+        )
         for name in ("Member", "Super Fan", "Creator"):
             await channel.set_permissions(
                 roles[name],
+                view_channel=False,
                 send_messages=False,
                 add_reactions=False,
                 reason=f"Locked by {interaction.user}",
@@ -843,7 +844,32 @@ async def lock(interaction: discord.Interaction):
             "I'm missing permissions to change this channel.", ephemeral=True
         )
         return
-    await interaction.response.send_message("🔒 This channel is now locked.")
+    # Move channel to the bottom so it stays out of the way
+    try:
+        await channel.edit(position=9999, reason=f"Locked by {interaction.user}")
+    except discord.HTTPException:
+        pass
+    await interaction.response.send_message("🔒 This channel is now locked and hidden.")
+
+
+@bot.tree.command(
+    name="lock",
+    description="Lock this channel so members can't send messages.",
+)
+@app_commands.guild_only()
+@app_commands.default_permissions(manage_messages=True)
+async def lock(interaction: discord.Interaction):
+    await _do_lock(interaction)
+
+
+@bot.tree.command(
+    name=".lock",
+    description="Lock this channel so members can't send messages.",
+)
+@app_commands.guild_only()
+@app_commands.default_permissions(manage_messages=True)
+async def lock_dot(interaction: discord.Interaction):
+    await _do_lock(interaction)
 
 
 @bot.tree.command(
@@ -880,10 +906,16 @@ async def unlock(interaction: discord.Interaction):
                 reason=f"Unlocked by {interaction.user}",
             )
         else:
-            # Custom channel: just remove the lock
+            # Custom channel: restore view/send permissions
+            await channel.set_permissions(
+                interaction.guild.default_role,
+                view_channel=None,
+                reason=f"Unlocked by {interaction.user}",
+            )
             for name in ("Member", "Super Fan", "Creator"):
                 await channel.set_permissions(
                     roles[name],
+                    view_channel=None,
                     send_messages=None,
                     add_reactions=None,
                     reason=f"Unlocked by {interaction.user}",
