@@ -35,8 +35,16 @@ Ayarlar `bot.py` içindeki `PROTECT` sözlüğündedir.
 5. Botu çalıştır:
 
    ```bash
-   python bot.py
+   python main.py
    ```
+
+   `main.py` sadece `bot.py` dosyasını başlatır. Wispbyte gibi paneller varsayılan olarak `main.py` arar, bu yüzden bu dosya vardır. `python bot.py` da çalışır.
+
+### Wispbyte'da çalıştırma
+
+1. Sunucuyu GitHub repo'ndan kur (Wispbyte `git pull` ile günceller).
+2. Panelde **Startup / Variables** bölümüne `DISCORD_TOKEN` adında bir değişken ekle ve bot token'ını yaz. `.env` Git'e gitmediği için token'ı panele elle girmen gerekir. `PY_FILE` değeri `main.py` kalabilir.
+3. Sunucuyu başlat.
 
 6. Sunucuda `/setup_server` komutunu çalıştır (Administrator yetkisi gerekir).
 
