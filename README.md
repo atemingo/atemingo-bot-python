@@ -18,6 +18,7 @@ TikTok topluluğu için sunucu kurulum botu (roller, kanallar, kilitler, self-ro
   - Tüm olaylar `#logs` kanalına yazılır.
 - Link koruması staff için kapalıdır; staff üyeler link paylaşabilir.
 - **Video paylaşımı** — Staff (Founder/Moderator) bir TikTok, YouTube veya Twitch linki paylaştığında bot otomatik olarak `#new-videos` (video) veya `#live-alerts` (canlı yayın) kanalına embed ile duyurur ve ilgili bildirim rolünü (Video Alerts / Live Alerts) etiketler.
+- **Hesap bağlama / otomatik paylaşım** — `/link_youtube <handle|URL|UC...>` ile YouTube kanalını bağla; bot son videoyu hemen paylaşır ve her 5 dakikada bir yeni yüklemeleri `#new-videos` kanalına otomatik atar. TikTok için resmi RSS yoktur; rss.app/feedspot/narro gibi bir servisten aldığın RSS URL'sini `/link_feed TikTok <url>` ile bağla. Bağlı hesapları `/links`, kaldırmak için `/unlink_feed <id>` kullan.
 
 Ayarlar `bot.py` içindeki `PROTECT` sözlüğündedir.
 
