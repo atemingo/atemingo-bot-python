@@ -1,0 +1,55 @@
+# Atemingo Discord Bot
+
+TikTok topluluğu için sunucu kurulum botu (roller, kanallar, kilitler, self-rol butonları) ve sunucu koruması (anti-raid, anti-spam).
+
+## Özellikler
+
+- `/setup_server` — Rolleri, kategorileri, kilitli kanalları ve self-rol butonlarını oluşturur.
+- `/lock` ve `/unlock` — Bir kanalı kilitler / orijinal izinlerine geri döndürür.
+- `/raidmode on|off|status` — Raid modunu açar, kapatır veya durumunu gösterir.
+- **Anti-raid** — 30 saniye içinde 8 kişi katılırsa raid modu otomatik açılır (10 dakika). Bu sürede yeni gelenler (staff hariç) atılır ve `#logs` kanalına yazılır.
+- **Anti-spam** — Staff olmayan üyelerin mesajları kontrol edilir:
+  - 5+ mention → mesaj silinir, 10 dk timeout
+  - Discord davet linki → mesaj silinir, 1 saat timeout
+  - 5 saniyede 6 mesaj veya aynı mesajı 4 kez tekrar → mesaj silinir, 5 dk timeout
+  - Tüm olaylar `#logs` kanalına yazılır.
+
+Ayarlar `bot.py` içindeki `PROTECT` sözlüğündedir.
+
+## Kurulum
+
+1. Python 3.10+ kur.
+2. Bağımlılıkları kur:
+
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+3. `.env.example` dosyasını `.env` olarak kopyala ve `DISCORD_TOKEN` değerini bot token'ınla doldur.
+4. Discord Developer Portal > **Bot** sayfasında şu ayarları aç:
+   - **SERVER MEMBERS INTENT**
+   - **MESSAGE CONTENT INTENT**
+5. Botu çalıştır:
+
+   ```bash
+   python bot.py
+   ```
+
+6. Sunucuda `/setup_server` komutunu çalıştır (Administrator yetkisi gerekir).
+
+## GitHub'a yükleme
+
+`.env` dosyası `.gitignore` içinde, yani token GitHub'a gitmez.
+
+```bash
+git init
+git add .
+git commit -m "Initial commit"
+git branch -M main
+git remote add origin https://github.com/KULLANICI_ADIN/REPO_ADIN.git
+git push -u origin main
+```
+
+## Güvenlik
+
+Token'ı kimseyle paylaşma. Token sızarsa Discord Developer Portal > **Bot** > **Reset Token** ile sıfırla ve `.env` dosyasını güncelle.
