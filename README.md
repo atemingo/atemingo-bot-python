@@ -17,6 +17,7 @@ TikTok topluluğu için sunucu kurulum botu (roller, kanallar, kilitler, self-ro
   - 5 saniyede 6 mesaj veya aynı mesajı 4 kez tekrar → mesaj silinir, 5 dk timeout
   - Tüm olaylar `#logs` kanalına yazılır.
 - Link koruması staff için kapalıdır; staff üyeler link paylaşabilir.
+- **Video paylaşımı** — Staff (Founder/Moderator) bir TikTok, YouTube veya Twitch linki paylaştığında bot otomatik olarak `#new-videos` (video) veya `#live-alerts` (canlı yayın) kanalına embed ile duyurur ve ilgili bildirim rolünü (Video Alerts / Live Alerts) etiketler.
 
 Ayarlar `bot.py` içindeki `PROTECT` sözlüğündedir.
 

@@ -135,13 +135,21 @@ RULES_TEXT = (
 )
 
 WELCOME_TEXT = (
-    "Welcome! 🎉 This is the home of the community.\n\n"
+    "Welcome! 🎉 This is my official Discord server.\n\n"
     "• Read **#rules** and press **Verify** to get access.\n"
     "• Pick your notification roles in **#get-roles**.\n"
     "• New videos go to **#new-videos**.\n"
     "• LIVE alerts go to **#live-alerts**.\n"
     "• Chat with everyone in **#general**.\n\n"
-    "Have fun!"
+    "Have fun! 🎬\n\n"
+    "---\n\n"
+    "Hoş geldin! 🎉 Burası resmi Discord sunucum.\n\n"
+    "• **#rules** kanalını oku ve **Verify** butonuna basarak erişim al.\n"
+    "• **#get-roles** kanalından bildirim rollerini seç.\n"
+    "• Yeni videolar **#new-videos** kanalına düşer.\n"
+    "• Canlı yayın bildirimleri **#live-alerts** kanalına düşer.\n"
+    "• Herkesle **#general** kanalında sohbet et.\n\n"
+    "İyi eğlenceler! 🎬"
 )
 
 ROLES_TEXT = (
@@ -354,6 +362,72 @@ LINK_RE = re.compile(
 ALLOWED_LINK_DOMAINS = ()
 
 
+# Platforms that the bot announces when a staff member posts a link.
+VIDEO_PLATFORMS = ("tiktok.com", "vm.tiktok.com", "vt.tiktok.com", "youtube.com", "youtu.be", "twitch.tv")
+
+
+def classify_video_link(url):
+    """Return (platform_name, is_live) for a TikTok/YouTube/Twitch URL, or None."""
+    low = url.lower()
+    if "tiktok.com" in low or "vm.tiktok.com" in low or "vt.tiktok.com" in low:
+        return ("TikTok", "/live" in low)
+    if "youtube.com" in low or "youtu.be" in low:
+        live = "/live/" in low or "live=1" in low or "&live" in low
+        return ("YouTube", live)
+    if "twitch.tv" in low:
+        return ("Twitch", True)
+    return None
+
+
+async def share_video(message):
+    """Announce TikTok/YouTube/Twitch links posted by staff in #new-videos / #live-alerts."""
+    if message.author.bot or message.guild is None or not message.content:
+        return
+    if not is_staff(message.author):
+        return
+    if message.channel.name in ("new-videos", "live-alerts"):
+        return
+    urls = re.findall(r"https?://\S+", message.content, re.IGNORECASE)
+    if not urls:
+        return
+    videos, lives = [], []
+    for raw in urls:
+        url = raw.rstrip(")]>},.")
+        info = classify_video_link(url)
+        if info is None:
+            continue
+        platform, is_live = info
+        (lives if is_live else videos).append((platform, url))
+    if not videos and not lives:
+        return
+
+    guild = message.guild
+    if videos:
+        channel = discord.utils.get(guild.text_channels, name="new-videos")
+        if channel is not None:
+            role = discord.utils.get(guild.roles, name="Video Alerts")
+            ping = (role.mention + " ") if role else ""
+            embed = discord.Embed(title="🎬 New video!", color=discord.Color.red())
+            embed.description = "\n".join(f"**{p}** — {u}" for p, u in videos)
+            embed.set_footer(text=f"Shared by {message.author.display_name}")
+            try:
+                await channel.send(content=ping, embed=embed)
+            except discord.HTTPException:
+                pass
+    if lives:
+        channel = discord.utils.get(guild.text_channels, name="live-alerts")
+        if channel is not None:
+            role = discord.utils.get(guild.roles, name="Live Alerts")
+            ping = (role.mention + " ") if role else ""
+            embed = discord.Embed(title="🔴 LIVE now!", color=discord.Color.orange())
+            embed.description = "\n".join(f"**{p}** — {u}" for p, u in lives)
+            embed.set_footer(text=f"Shared by {message.author.display_name}")
+            try:
+                await channel.send(content=ping, embed=embed)
+            except discord.HTTPException:
+                pass
+
+
 class Protection:
     def __init__(self):
         self.joins = defaultdict(deque)
@@ -529,6 +603,7 @@ class SetupBot(discord.Client):
 
     async def on_message(self, message):
         await protect_message(message)
+        await share_video(message)
 
     async def sync_guild(self, guild):
         self.tree.copy_global_to(guild=guild)
