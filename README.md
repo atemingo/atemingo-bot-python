@@ -4,7 +4,7 @@ TikTok topluluğu için sunucu kurulum botu (roller, kanallar, kilitler, self-ro
 
 ## Özellikler
 
-- `/setup_server` — Rolleri, kategorileri, kilitli kanalları ve self-rol butonlarını oluşturur.
+- `/setup_server` — Sunucudaki tüm kanalları, kategorileri ve silinebilir rolleri siler, sonra her şeyi sıfırdan oluşturur. Komutu çalıştırdığın kanal kalır ve `#finish` olarak yeniden adlandırılır. Bot'un rolünden yüksek roller ve bot rolleri silinemez, onlar kalır.
 - `/lock` ve `/unlock` — Bir kanalı kilitler / orijinal izinlerine geri döndürür.
 - `/raidmode on|off|status` — Raid modunu açar, kapatır veya durumunu gösterir.
 - **Anti-raid** — 30 saniye içinde 8 kişi katılırsa raid modu otomatik açılır (10 dakika). Bu sürede yeni gelenler (staff hariç) atılır ve `#logs` kanalına yazılır.

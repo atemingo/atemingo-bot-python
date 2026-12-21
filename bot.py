@@ -514,9 +514,37 @@ class SetupBot(discord.Client):
 bot = SetupBot()
 
 
+async def wipe_guild(guild, keep_channel):
+    """Delete every channel, category and deletable role except keep_channel."""
+    for channel in list(guild.channels):
+        if channel.id == keep_channel.id:
+            continue
+        try:
+            await channel.delete(reason="Server setup: clean slate")
+        except discord.HTTPException:
+            pass
+
+    # Deleting a category never deletes its channels, so this is safe.
+    for category in list(guild.categories):
+        try:
+            await category.delete(reason="Server setup: clean slate")
+        except discord.HTTPException:
+            pass
+
+    # Skip @everyone, bot/integration roles and roles at or above the bot's top role.
+    bot_top = guild.me.top_role
+    for role in list(guild.roles):
+        if role.is_default() or role.managed or role >= bot_top:
+            continue
+        try:
+            await role.delete(reason="Server setup: clean slate")
+        except discord.HTTPException:
+            pass
+
+
 @bot.tree.command(
     name="setup_server",
-    description="Create roles, categories, locked channels and self-roles for a TikTok community.",
+    description="Delete all channels, categories and roles, then build the server from scratch.",
 )
 @app_commands.guild_only()
 @app_commands.default_permissions(administrator=True)
@@ -531,71 +559,77 @@ async def setup_server(interaction: discord.Interaction):
     guild = interaction.guild
 
     try:
-        # Roles
+        # Keep one channel for the finish message, wipe everything else
+        keep = interaction.channel
+        if not isinstance(keep, discord.TextChannel):
+            keep = await guild.create_text_channel("finish", reason="Server setup")
+        await wipe_guild(guild, keep)
+
+        # Roles (always fresh)
         roles = {}
         for name, color, perms, hoist, mentionable in ROLES:
-            role = discord.utils.get(guild.roles, name=name)
-            if role is None:
-                role = await guild.create_role(
-                    name=name,
-                    color=color,
-                    permissions=perms,
-                    hoist=hoist,
-                    mentionable=mentionable,
-                )
-            roles[name] = role
+            roles[name] = await guild.create_role(
+                name=name,
+                color=color,
+                permissions=perms,
+                hoist=hoist,
+                mentionable=mentionable,
+                reason="Server setup",
+            )
 
-        # Categories and channels (existing ones get their locks refreshed)
+        # Categories and channels (always fresh)
         created = {}
         for cat_name, channels in STRUCTURE:
-            category = discord.utils.get(guild.categories, name=cat_name)
-            if category is None:
-                category = await guild.create_category(cat_name)
+            category = await guild.create_category(cat_name)
 
             for ch_name, kind, access, topic in channels:
                 overwrites = build_overwrites(guild, access, roles)
                 if kind == "text":
-                    existing = discord.utils.get(category.text_channels, name=ch_name)
-                    if existing is None:
-                        created[ch_name] = await guild.create_text_channel(
-                            ch_name,
-                            category=category,
-                            topic=topic,
-                            overwrites=overwrites,
-                        )
-                    else:
-                        await existing.edit(overwrites=overwrites)
+                    created[ch_name] = await guild.create_text_channel(
+                        ch_name,
+                        category=category,
+                        topic=topic,
+                        overwrites=overwrites,
+                    )
                 else:
-                    existing = discord.utils.get(category.voice_channels, name=ch_name)
-                    if existing is None:
-                        await guild.create_voice_channel(
-                            ch_name, category=category, overwrites=overwrites
-                        )
-                    else:
-                        await existing.edit(overwrites=overwrites)
+                    await guild.create_voice_channel(
+                        ch_name, category=category, overwrites=overwrites
+                    )
 
-        # Welcome, rules and roles messages (only for newly created channels)
-        if "welcome" in created:
-            embed = discord.Embed(
-                title="👋 Welcome!",
-                description=WELCOME_TEXT,
-                color=discord.Color.purple(),
-            )
-            await created["welcome"].send(embed=embed)
-        if "rules" in created:
-            embed = discord.Embed(
-                title="📜 Server Rules",
-                description=RULES_TEXT,
-                color=discord.Color.blue(),
-            )
-            await created["rules"].send(embed=embed, view=VerifyView())
-        if "get-roles" in created:
-            embed = discord.Embed(
-                title="🎭 Pick Your Roles",
-                description=ROLES_TEXT,
-                color=discord.Color.green(),
-            )
-            await created["get-roles"].send(embed=embed, view=RolesView())
+        # Welcome, rules and roles messages
+        embed = discord.Embed(
+            title="👋 Welcome!",
+            description=WELCOME_TEXT,
+            color=discord.Color.purple(),
+        )
+        await created["welcome"].send(embed=embed)
+
+        embed = discord.Embed(
+            title="📜 Server Rules",
+            description=RULES_TEXT,
+            color=discord.Color.blue(),
+        )
+        await created["rules"].send(embed=embed, view=VerifyView())
+
+        embed = discord.Embed(
+            title="🎭 Pick Your Roles",
+            description=ROLES_TEXT,
+            color=discord.Color.green(),
+        )
+        await created["get-roles"].send(embed=embed, view=RolesView())
+
+        # Turn the one leftover channel into #finish
+        await keep.edit(
+            name="finish",
+            category=None,
+            position=0,
+            overwrites={
+                guild.default_role: discord.PermissionOverwrite(
+                    view_channel=True, send_messages=True, read_message_history=True
+                )
+            },
+            reason="Server setup: finish channel",
+        )
 
         # Give the person who ran the command the Founder role
         await interaction.user.add_roles(roles["Founder"], reason="Server setup")
@@ -616,7 +650,8 @@ async def setup_server(interaction: discord.Interaction):
         return
 
     await interaction.followup.send(
-        "Done! ✅ Roles, locked channels and self-roles are ready. "
+        "Done! ✅ Old channels, categories and roles were deleted and the "
+        "server was built again from scratch. This channel is now #finish. "
         "You received the Founder role. Keep this bot online so the "
         "buttons keep working.",
         ephemeral=True,
